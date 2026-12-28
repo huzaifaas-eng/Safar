@@ -1,0 +1,146 @@
+@import "tailwindcss";
+
+@theme {
+  --color-navy: #102a43;
+  --color-navy2: #183b56;
+  --color-teal: #0c9b9a;
+  --color-teal-soft: #e3f6f5;
+  --color-orange: #ed642f;
+  --color-orange-soft: #fff0e9;
+  --color-green: #23824b;
+  --color-green-soft: #e7f5eb;
+  --color-red: #bd424b;
+  --color-red-soft: #fdebed;
+  --color-gold: #a67c16;
+  --color-gold-soft: #fff5d9;
+  --color-ink: #172b3a;
+  --color-muted: #708090;
+  --color-line: #e4eaf0;
+  --color-bg: #f4f7fa;
+  --color-card: #ffffff;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --shadow-card: 0 7px 24px rgba(16, 42, 67, 0.07);
+}
+
+:root {
+  color-scheme: light;
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    min-height: 100%;
+    background-color: #f4f7fa;
+    color: #172b3a;
+    font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    padding-bottom: calc(78px + env(safe-area-inset-bottom));
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 3px solid rgba(12, 155, 154, 0.24);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.header-gradient {
+  background: linear-gradient(110deg, #102a43, #1d5266);
+}
+
+.card-shadow {
+  box-shadow: 0 7px 24px rgba(16, 42, 67, 0.07);
+}
+
+.btn-shadow {
+  box-shadow: 0 5px 12px rgba(16, 42, 67, 0.14);
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    min-height: auto !important;
+  }
+
+  body > #root > div > header,
+  body > #root > div > main,
+  body > #root > div > nav,
+  .no-print {
+    display: none !important;
+  }
+
+  .print-modal-root {
+    position: static !important;
+    inset: auto !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    backdrop-filter: none !important;
+  }
+
+  .print-modal-card {
+    max-height: none !important;
+    max-width: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    overflow: visible !important;
+  }
+
+  .print-modal-card > div {
+    padding: 0 !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+  }
+
+  #print-area {
+    max-width: none !important;
+    width: 100% !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+  }
+
+  #print-area table {
+    page-break-inside: auto;
+  }
+
+  #print-area tr {
+    page-break-inside: avoid;
+    page-break-after: auto;
+  }
+}
+

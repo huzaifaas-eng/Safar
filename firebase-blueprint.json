@@ -1,0 +1,219 @@
+{
+  "entities": {
+    "StaffAccount": {
+      "title": "StaffAccount",
+      "description": "Trusted staff access record mapping a verified Google UID to a Staff ID and limited permissions.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 120 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "staffId": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "linkedStaffRecordId": { "type": "string", "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "canSubmitVehicle": { "type": "boolean" },
+        "canCollectFees": { "type": "boolean" },
+        "quickPinHash": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "staffId", "active", "canSubmitVehicle", "canCollectFees", "createdAt", "updatedAt"]
+    },
+    "StaffPreapproval": {
+      "title": "StaffPreapproval",
+      "description": "Owner-only pre-approved Google email entry used to fast-track staff approval.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 120 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "staffId": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "linkedStaffRecordId": { "type": "string", "maxLength": 128 },
+        "canSubmitVehicle": { "type": "boolean" },
+        "canCollectFees": { "type": "boolean" },
+        "quickPinHash": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "email", "displayName", "staffId", "canSubmitVehicle", "canCollectFees", "createdAt", "updatedAt"]
+    },
+    "AccessRequest": {
+      "title": "AccessRequest",
+      "description": "Pending staff access request submitted after Google sign-in for one-tap Owner approval.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 120 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "requestedStaffId": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "note": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewNote": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "requestedStaffId", "status", "createdAt", "updatedAt"]
+    },
+    "VehicleDirectoryItem": {
+      "title": "VehicleDirectoryItem",
+      "description": "Minimal read-only vehicle projection readable by active staff for fuel/service/expense logging.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 100 },
+        "type": { "type": "string", "maxLength": 40 },
+        "plate": { "type": "string", "maxLength": 40 },
+        "fuel": { "type": "string", "maxLength": 40 },
+        "odo": { "type": "number" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "active", "updatedAt"]
+    },
+    "StudentDirectoryItem": {
+      "title": "StudentDirectoryItem",
+      "description": "Minimal read-only student projection readable by active staff for van fee collection (no parent phone or private notes).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 100 },
+        "school": { "type": "string", "maxLength": 100 },
+        "pickup": { "type": "string", "maxLength": 120 },
+        "fee": { "type": "number" },
+        "familyGroup": { "type": "string", "maxLength": 100 },
+        "active": { "type": "boolean" },
+        "monthPaid": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "fee", "active", "updatedAt"]
+    },
+    "PendingSubmission": {
+      "title": "PendingSubmission",
+      "description": "Staff-submitted vehicle log or van fee payment awaiting Owner approval before totals update.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["vehicle_log", "van_fee"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "submittedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "submittedByStaffId": { "type": "string", "maxLength": 32 },
+        "submittedByName": { "type": "string", "maxLength": 80 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "targetLabel": { "type": "string", "maxLength": 120 },
+        "summaryLabel": { "type": "string", "maxLength": 160 },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "maxLength": 20 },
+        "payload": { "type": "object" },
+        "attachmentIds": { "type": "array" },
+        "reviewNote": { "type": "string", "maxLength": 300 },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "reviewedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "kind", "status", "submittedByUid", "submittedByStaffId", "submittedByName", "targetId", "targetLabel", "summaryLabel", "amount", "date", "payload", "attachmentIds", "submittedAt", "updatedAt"]
+    },
+    "AttachmentDoc": {
+      "title": "AttachmentDoc",
+      "description": "Compressed receipt or document photo stored separately to respect Firestore 1 MiB limits.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerType": { "type": "string", "enum": ["vehicle", "vehicle_log", "staff", "submission"] },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "mimeType": { "type": "string", "enum": ["image/jpeg", "image/png", "image/webp"] },
+        "dataUrl": { "type": "string", "maxLength": 280000 },
+        "uploadedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerType", "ownerId", "name", "mimeType", "dataUrl", "uploadedByUid", "createdAt"]
+    },
+    "OwnerRecord": {
+      "title": "OwnerRecord",
+      "description": "Owner-only fleet, staff, student, fee, payroll, attendance, reminder, or cashbook record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id"]
+    }
+  },
+  "firestore": {
+    "/staffAccounts/{uid}": {
+      "schema": { "$ref": "#/entities/StaffAccount" },
+      "description": "Active or revoked staff permissions keyed by verified Google UID."
+    },
+    "/staffPreapprovals/{preId}": {
+      "schema": { "$ref": "#/entities/StaffPreapproval" },
+      "description": "Owner-only pre-approved staff emails awaiting first sign-in."
+    },
+    "/accessRequests/{uid}": {
+      "schema": { "$ref": "#/entities/AccessRequest" },
+      "description": "Staff-initiated access requests waiting for Owner approval."
+    },
+    "/vehicleDirectory/{vehicleId}": {
+      "schema": { "$ref": "#/entities/VehicleDirectoryItem" },
+      "description": "Read-only vehicle projection for active staff forms."
+    },
+    "/studentDirectory/{studentId}": {
+      "schema": { "$ref": "#/entities/StudentDirectoryItem" },
+      "description": "Read-only student fee projection for active staff fee collection."
+    },
+    "/pendingSubmissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/PendingSubmission" },
+      "description": "Queue of pending, approved, and rejected staff entries."
+    },
+    "/attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/AttachmentDoc" },
+      "description": "Compressed receipt and document images isolated from main records."
+    },
+    "/vehicles/{id}": {
+      "schema": { "$ref": "#/entities/OwnerRecord" },
+      "description": "Owner-only full vehicle records."
+    },
+    "/vehicleLogs/{id}": {
+      "schema": { "$ref": "#/entities/OwnerRecord" },
+      "description": "Owner-only official vehicle logs."
+    },
+    "/vehicleReminders/{id}": {
+      "schema": { "$ref": "#/entities/OwnerRecord" },
+      "description": "Owner-only vehicle reminders."
+    },
+    "/staffMembers/{id}": {
+      "schema": { "$ref": "#/entities/OwnerRecord" },
+      "description": "Owner-only staff profiles, rates, and custom fields."
+    },
+    "/attendanceDays/{date}": {
+      "schema": { "$ref": "#/entities/OwnerRecord" },
+      "description": "Owner-only daily attendance maps."
+    },
+    "/payrollEntries/{id}": {
+      "schema": { "$ref": "#/entities/OwnerRecord" },
+      "description": "Owner-only staff payroll ledger entries."
+    },
+    "/salaryAccruals/{id}": {
+      "schema": { "$ref": "#/entities/OwnerRecord" },
+      "description": "Owner-only calculated salary accruals."
+    },
+    "/students/{id}": {
+      "schema": { "$ref": "#/entities/OwnerRecord" },
+      "description": "Owner-only full student records including parent contact info."
+    },
+    "/studentNotes/{id}": {
+      "schema": { "$ref": "#/entities/OwnerRecord" },
+      "description": "Owner-only student notes."
+    },
+    "/feeEntries/{id}": {
+      "schema": { "$ref": "#/entities/OwnerRecord" },
+      "description": "Owner-only official student van fee payments."
+    },
+    "/cashbookEntries/{id}": {
+      "schema": { "$ref": "#/entities/OwnerRecord" },
+      "description": "Owner-only business cashbook ledger."
+    },
+    "/ownerMeta/{docId}": {
+      "schema": { "$ref": "#/entities/OwnerRecord" },
+      "description": "Owner-only settings, role templates, and sync metadata."
+    }
+  }
+}

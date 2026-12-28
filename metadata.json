@@ -1,0 +1,6 @@
+{
+  "name": "Fleet & School Manager",
+  "description": "Manage vehicles, staff attendance and remaining balances, custom staff role fields, school van students and fee records, cashbook, and reports with instant real-time cross-tab syncing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

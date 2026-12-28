@@ -1,0 +1,438 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1 / Global Safety Net: Default-deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global Hardened Primitives ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner() {
+      return isVerified() && request.auth.token.email == 'huzaifaas@gmail.com';
+    }
+
+    function staffAccountPath(uid) {
+      return /databases/$(database)/documents/staffAccounts/$(uid);
+    }
+
+    function isActiveStaff() {
+      return isVerified()
+        && exists(staffAccountPath(request.auth.uid))
+        && get(staffAccountPath(request.auth.uid)).data.active == true;
+    }
+
+    function canSubmitVehicle() {
+      return isVerified()
+        && exists(staffAccountPath(request.auth.uid))
+        && get(staffAccountPath(request.auth.uid)).data.active == true
+        && get(staffAccountPath(request.auth.uid)).data.canSubmitVehicle == true;
+    }
+
+    function canCollectFees() {
+      return isVerified()
+        && exists(staffAccountPath(request.auth.uid))
+        && get(staffAccountPath(request.auth.uid)).data.active == true
+        && get(staffAccountPath(request.auth.uid)).data.canCollectFees == true;
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptTimestamp(data, key) {
+      return !(key in data) || (data[key] is timestamp);
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidStaffAccount(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'staffId',
+          'active', 'canSubmitVehicle', 'canCollectFees', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'staffId', 'linkedStaffRecordId',
+          'active', 'canSubmitVehicle', 'canCollectFees', 'quickPinHash',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(uid)
+        && data.uid == uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.staffId is string && data.staffId.size() >= 1 && data.staffId.size() <= 32
+        && data.staffId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isOptString(data, 'linkedStaffRecordId', 128)
+        && isOptString(data, 'quickPinHash', 128)
+        && data.active is bool
+        && data.canSubmitVehicle is bool
+        && data.canCollectFees is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStaffPreapproval(data, preId) {
+      return data.keys().hasAll([
+          'id', 'email', 'displayName', 'staffId',
+          'canSubmitVehicle', 'canCollectFees', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'email', 'displayName', 'staffId', 'linkedStaffRecordId',
+          'canSubmitVehicle', 'canCollectFees', 'quickPinHash',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(preId)
+        && data.id == preId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.staffId is string && data.staffId.size() >= 1 && data.staffId.size() <= 32
+        && data.staffId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isOptString(data, 'linkedStaffRecordId', 128)
+        && isOptString(data, 'quickPinHash', 128)
+        && data.canSubmitVehicle is bool
+        && data.canCollectFees is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAccessRequest(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'requestedStaffId',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'requestedStaffId',
+          'note', 'status', 'reviewNote', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(uid)
+        && data.uid == uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.requestedStaffId is string && data.requestedStaffId.size() >= 1 && data.requestedStaffId.size() <= 32
+        && data.requestedStaffId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isOptString(data, 'note', 200)
+        && isOptString(data, 'reviewNote', 200)
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVehicleDir(data, vehicleId) {
+      return data.keys().hasAll(['id', 'name', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'type', 'plate', 'fuel', 'odo', 'active', 'updatedAt'])
+        && isValidId(vehicleId)
+        && data.id == vehicleId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && isOptString(data, 'type', 40)
+        && isOptString(data, 'plate', 40)
+        && isOptString(data, 'fuel', 40)
+        && (!('odo' in data) || (data.odo is number && data.odo >= 0 && data.odo <= 10000000))
+        && data.active is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudentDir(data, studentId) {
+      return data.keys().hasAll(['id', 'name', 'fee', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'school', 'pickup', 'fee', 'familyGroup', 'active', 'monthPaid', 'updatedAt'])
+        && isValidId(studentId)
+        && data.id == studentId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && isOptString(data, 'school', 100)
+        && isOptString(data, 'pickup', 120)
+        && isOptString(data, 'familyGroup', 100)
+        && data.fee is number && data.fee >= 0 && data.fee <= 10000000
+        && data.active is bool
+        && (!('monthPaid' in data) || (data.monthPaid is map && data.monthPaid.size() <= 36))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAttachmentIds(ids) {
+      return ids is list
+        && ids.size() <= 3
+        && (ids.size() == 0 || (ids[0] is string && ids[0].size() <= 128));
+    }
+
+    function isValidSubmission(data, submissionId) {
+      return data.keys().hasAll([
+          'id', 'kind', 'status', 'submittedByUid', 'submittedByStaffId',
+          'submittedByName', 'targetId', 'targetLabel', 'summaryLabel',
+          'amount', 'date', 'payload', 'attachmentIds', 'submittedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'kind', 'status', 'submittedByUid', 'submittedByStaffId',
+          'submittedByName', 'targetId', 'targetLabel', 'summaryLabel',
+          'amount', 'date', 'payload', 'attachmentIds', 'reviewNote',
+          'submittedAt', 'updatedAt', 'reviewedAt'
+        ])
+        && isValidId(submissionId)
+        && data.id == submissionId
+        && data.kind in ['vehicle_log', 'van_fee']
+        && data.status in ['pending', 'approved', 'rejected']
+        && isValidId(data.submittedByUid)
+        && data.submittedByStaffId is string && data.submittedByStaffId.size() >= 1 && data.submittedByStaffId.size() <= 32
+        && data.submittedByName is string && data.submittedByName.size() >= 1 && data.submittedByName.size() <= 80
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
+        && data.targetLabel is string && data.targetLabel.size() >= 1 && data.targetLabel.size() <= 120
+        && data.summaryLabel is string && data.summaryLabel.size() >= 1 && data.summaryLabel.size() <= 160
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000000
+        && data.date is string && data.date.size() >= 8 && data.date.size() <= 20
+        && data.payload is map && data.payload.size() <= 24
+        && isValidAttachmentIds(data.attachmentIds)
+        && isOptString(data, 'reviewNote', 300)
+        && data.submittedAt is timestamp
+        && data.updatedAt is timestamp
+        && isOptTimestamp(data, 'reviewedAt');
+    }
+
+    function isValidAttachment(data, attachmentId) {
+      return data.keys().hasAll([
+          'id', 'ownerType', 'ownerId', 'name', 'mimeType', 'dataUrl', 'uploadedByUid', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerType', 'ownerId', 'name', 'mimeType', 'dataUrl', 'uploadedByUid', 'createdAt'
+        ])
+        && isValidId(attachmentId)
+        && data.id == attachmentId
+        && data.ownerType in ['vehicle', 'vehicle_log', 'staff', 'submission']
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.mimeType in ['image/jpeg', 'image/png', 'image/webp']
+        && data.dataUrl is string && data.dataUrl.size() >= 20 && data.dataUrl.size() <= 280000
+        && data.dataUrl.matches('^data:image/(jpeg|png|webp);base64,.*$')
+        && isValidId(data.uploadedByUid)
+        && data.createdAt is timestamp;
+    }
+
+    // ---- Staff Access Management ----
+    match /staffAccounts/{uid} {
+      allow get: if isValidId(uid) && (isOwner() || (isVerified() && request.auth.uid == uid));
+      allow list: if isOwner();
+      allow create: if isOwner()
+        && isValidStaffAccount(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner()
+        && isValidStaffAccount(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'email', 'displayName', 'staffId', 'linkedStaffRecordId',
+          'active', 'canSubmitVehicle', 'canCollectFees', 'quickPinHash', 'updatedAt'
+        ]);
+      allow delete: if isValidId(uid) && isOwner();
+    }
+
+    match /staffPreapprovals/{preId} {
+      allow get: if isValidId(preId) && isOwner();
+      allow list: if isOwner();
+      allow create: if isOwner()
+        && isValidStaffPreapproval(incoming(), preId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner()
+        && isValidStaffPreapproval(incoming(), preId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'email', 'displayName', 'staffId', 'linkedStaffRecordId',
+          'canSubmitVehicle', 'canCollectFees', 'quickPinHash', 'updatedAt'
+        ]);
+      allow delete: if isValidId(preId) && isOwner();
+    }
+
+    match /accessRequests/{uid} {
+      allow get: if isValidId(uid) && (isOwner() || (isVerified() && request.auth.uid == uid));
+      allow list: if isOwner();
+      allow create: if isVerified()
+        && request.auth.uid == uid
+        && isValidAccessRequest(incoming(), uid)
+        && incoming().email == request.auth.token.email
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner()
+        && isValidAccessRequest(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewNote', 'requestedStaffId', 'updatedAt']);
+      allow delete: if isValidId(uid) && (isOwner() || (isVerified() && request.auth.uid == uid));
+    }
+
+    // ---- Staff Read-Only Minimal Directories ----
+    match /vehicleDirectory/{vehicleId} {
+      allow get: if isValidId(vehicleId) && (isOwner() || isActiveStaff());
+      allow list: if isOwner() || isActiveStaff();
+      allow create: if isOwner() && isValidVehicleDir(incoming(), vehicleId) && incoming().updatedAt == request.time;
+      allow update: if isOwner()
+        && isValidVehicleDir(incoming(), vehicleId)
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'plate', 'fuel', 'odo', 'active', 'updatedAt']);
+      allow delete: if isValidId(vehicleId) && isOwner();
+    }
+
+    match /studentDirectory/{studentId} {
+      allow get: if isValidId(studentId) && (isOwner() || isActiveStaff());
+      allow list: if isOwner() || isActiveStaff();
+      allow create: if isOwner() && isValidStudentDir(incoming(), studentId) && incoming().updatedAt == request.time;
+      allow update: if isOwner()
+        && isValidStudentDir(incoming(), studentId)
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'school', 'pickup', 'fee', 'familyGroup', 'active', 'monthPaid', 'updatedAt']);
+      allow delete: if isValidId(studentId) && isOwner();
+    }
+
+    // ---- Pending Submissions Queue (Approval Workflow) ----
+    match /pendingSubmissions/{submissionId} {
+      allow get: if isValidId(submissionId) && (
+        isOwner() || (isActiveStaff() && existing().submittedByUid == request.auth.uid)
+      );
+      allow list: if isOwner() || (isActiveStaff() && resource.data.submittedByUid == request.auth.uid);
+      allow create: if isValidId(submissionId)
+        && isValidSubmission(incoming(), submissionId)
+        && incoming().status == 'pending'
+        && incoming().submittedByUid == request.auth.uid
+        && incoming().submittedAt == request.time
+        && incoming().updatedAt == request.time
+        && !('reviewedAt' in incoming())
+        && !('reviewNote' in incoming())
+        && (
+          (incoming().kind == 'vehicle_log' && canSubmitVehicle())
+          || (incoming().kind == 'van_fee' && canCollectFees())
+        );
+      allow update: if isOwner()
+        && isValidSubmission(incoming(), submissionId)
+        && incoming().id == existing().id
+        && incoming().submittedByUid == existing().submittedByUid
+        && incoming().submittedAt == existing().submittedAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'reviewNote', 'reviewedAt', 'updatedAt',
+          'payload', 'amount', 'date', 'targetId', 'targetLabel', 'summaryLabel'
+        ]);
+      allow delete: if isValidId(submissionId) && isOwner();
+    }
+
+    // ---- Isolated Attachment Storage (Compressed Photos <= 280 KB base64) ----
+    match /attachments/{attachmentId} {
+      allow get: if isValidId(attachmentId) && (
+        isOwner()
+        || (isActiveStaff() && existing().ownerType == 'submission' && existing().uploadedByUid == request.auth.uid)
+      );
+      allow list: if isOwner()
+        || (isActiveStaff() && resource.data.ownerType == 'submission' && resource.data.uploadedByUid == request.auth.uid);
+      allow create: if isValidId(attachmentId)
+        && isValidAttachment(incoming(), attachmentId)
+        && incoming().uploadedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          isOwner()
+          || (incoming().ownerType == 'submission' && (canSubmitVehicle() || canCollectFees()))
+        );
+      allow update: if isOwner()
+        && isValidAttachment(incoming(), attachmentId)
+        && incoming().id == existing().id
+        && incoming().uploadedByUid == existing().uploadedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['ownerType', 'ownerId', 'name']);
+      allow delete: if isValidId(attachmentId) && isOwner();
+    }
+
+    // ---- Owner-Only Private Business Collections ----
+    // Completely locked off from all staff members (zero read, list, or write).
+    match /vehicles/{id} {
+      allow get, delete: if isValidId(id) && isOwner();
+      allow list: if isOwner();
+      allow create, update: if isValidId(id) && isOwner() && incoming().keys().size() <= 40;
+    }
+
+    match /vehicleLogs/{id} {
+      allow get, delete: if isValidId(id) && isOwner();
+      allow list: if isOwner();
+      allow create, update: if isValidId(id) && isOwner() && incoming().keys().size() <= 40;
+    }
+
+    match /vehicleReminders/{id} {
+      allow get, delete: if isValidId(id) && isOwner();
+      allow list: if isOwner();
+      allow create, update: if isValidId(id) && isOwner() && incoming().keys().size() <= 25;
+    }
+
+    match /staffMembers/{id} {
+      allow get, delete: if isValidId(id) && isOwner();
+      allow list: if isOwner();
+      allow create, update: if isValidId(id) && isOwner() && incoming().keys().size() <= 30;
+    }
+
+    match /attendanceDays/{date} {
+      allow get, delete: if isValidId(date) && isOwner();
+      allow list: if isOwner();
+      allow create, update: if isValidId(date) && isOwner() && incoming().keys().size() <= 200;
+    }
+
+    match /payrollEntries/{id} {
+      allow get, delete: if isValidId(id) && isOwner();
+      allow list: if isOwner();
+      allow create, update: if isValidId(id) && isOwner() && incoming().keys().size() <= 25;
+    }
+
+    match /salaryAccruals/{id} {
+      allow get, delete: if isValidId(id) && isOwner();
+      allow list: if isOwner();
+      allow create, update: if isValidId(id) && isOwner() && incoming().keys().size() <= 20;
+    }
+
+    match /students/{id} {
+      allow get, delete: if isValidId(id) && isOwner();
+      allow list: if isOwner();
+      allow create, update: if isValidId(id) && isOwner() && incoming().keys().size() <= 30;
+    }
+
+    match /studentNotes/{id} {
+      allow get, delete: if isValidId(id) && isOwner();
+      allow list: if isOwner();
+      allow create, update: if isValidId(id) && isOwner() && incoming().keys().size() <= 20;
+    }
+
+    match /feeEntries/{id} {
+      allow get, delete: if isValidId(id) && isOwner();
+      allow list: if isOwner();
+      allow create, update: if isValidId(id) && isOwner() && incoming().keys().size() <= 25;
+    }
+
+    match /cashbookEntries/{id} {
+      allow get, delete: if isValidId(id) && isOwner();
+      allow list: if isOwner();
+      allow create, update: if isValidId(id) && isOwner() && incoming().keys().size() <= 25;
+    }
+
+    match /ownerMeta/{docId} {
+      allow get, delete: if isValidId(docId) && isOwner();
+      allow list: if isOwner();
+      allow create, update: if isValidId(docId) && isOwner() && incoming().keys().size() <= 30;
+    }
+  }
+}
