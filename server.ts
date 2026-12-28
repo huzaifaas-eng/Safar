@@ -111,6 +111,16 @@ function parseJsonSafe<T>(text: string | undefined): T | null {
   }
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([
+    promise.finally(() => clearTimeout(timer)),
+    new Promise<T>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), ms);
+    }),
+  ]);
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '18mb' }));
@@ -120,52 +130,56 @@ async function startServer() {
       const { imageBase64, mimeType } = validateImagePayload(req.body);
       const ai = getGeminiClient();
 
-      const interaction = await ai.interactions.create({
-        model: 'gemini-3.5-flash-lite',
-        system_instruction:
-          'You read vehicle dashboard odometer displays with high precision. Return strictly JSON matching the requested schema. Ignore trip meters (TRIP A / TRIP B), speedometers, RPM gauges, clock times, or outside temperatures—focus ONLY on the main total odometer reading in kilometres (or miles if clearly labeled). If you cannot read a valid odometer number, return odometerKm as null and explain briefly in notes.',
-        input: [
-          {
-            type: 'image',
-            mime_type: mimeType,
-            data: imageBase64,
-          },
-          {
-            type: 'text',
-            text: 'Read the main total odometer value from this dashboard photo.',
-          },
-        ],
-        generation_config: {
-          thinking_level: 'minimal',
-        },
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: {
-            type: 'object',
-            properties: {
-              odometerKm: {
-                type: ['number', 'null'],
-                description: 'Main total odometer integer reading without commas or decimals.',
-              },
-              rawText: {
-                type: 'string',
-                description: 'Exact digits seen on the odometer display.',
-              },
-              confidence: {
-                type: 'string',
-                enum: ['high', 'medium', 'low'],
-              },
-              notes: {
-                type: 'string',
-                description: 'Short note if unclear or if a unit/trip meter was ignored.',
-              },
+      const interaction = await withTimeout(
+        ai.interactions.create({
+          model: 'gemini-3.5-flash-lite',
+          system_instruction:
+            'You read vehicle dashboard odometer displays with high precision. Return strictly JSON matching the requested schema. Ignore trip meters (TRIP A / TRIP B), speedometers, RPM gauges, clock times, or outside temperatures—focus ONLY on the main total odometer reading in kilometres (or miles if clearly labeled). If you cannot read a valid odometer number, return odometerKm as null and explain briefly in notes.',
+          input: [
+            {
+              type: 'image',
+              mime_type: mimeType,
+              data: imageBase64,
             },
-            required: ['odometerKm', 'rawText', 'confidence', 'notes'],
+            {
+              type: 'text',
+              text: 'Read the main total odometer value from this dashboard photo.',
+            },
+          ],
+          generation_config: {
+            thinking_level: 'minimal',
           },
-        },
-        store: false,
-      });
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                odometerKm: {
+                  type: ['number', 'null'],
+                  description: 'Main total odometer integer reading without commas or decimals.',
+                },
+                rawText: {
+                  type: 'string',
+                  description: 'Exact digits seen on the odometer display.',
+                },
+                confidence: {
+                  type: 'string',
+                  enum: ['high', 'medium', 'low'],
+                },
+                notes: {
+                  type: 'string',
+                  description: 'Short note if unclear or if a unit/trip meter was ignored.',
+                },
+              },
+              required: ['odometerKm', 'rawText', 'confidence', 'notes'],
+            },
+          },
+          store: false,
+        }),
+        20000,
+        'Scanner timed out waiting for reading. Please retry.'
+      );
 
       const parsed = parseJsonSafe<{
         odometerKm: number | null;
@@ -184,6 +198,8 @@ async function startServer() {
       const msg = err instanceof Error ? err.message : 'Failed to scan odometer.';
       const status = msg.includes('GEMINI_API_KEY')
         ? 500
+        : msg.includes('timed out')
+        ? 504
         : msg.includes('Invalid') || msg.includes('No image') || msg.includes('Unsupported') || msg.includes('too large')
         ? 400
         : 502;
@@ -196,60 +212,64 @@ async function startServer() {
       const { imageBase64, mimeType } = validateImagePayload(req.body);
       const ai = getGeminiClient();
 
-      const interaction = await ai.interactions.create({
-        model: 'gemini-3.5-flash-lite',
-        system_instruction:
-          'You read fuel dispenser / petrol pump machine digital screens and receipts. Extract the three core fueling values: totalAmount (total sale/cost in currency), litres (volume dispensed), and pricePerLitre (unit rate per litre). Many fuel pumps show 3 stacked LED rows: Top = Total Sale/Amount/Rs, Middle = Litres/Volume, Bottom = Price/Rate per Litre. Carefully verify the math (totalAmount ≈ litres × pricePerLitre) and watch for decimal points. Return strictly JSON matching the schema. If a field is completely unreadable, return null for it.',
-        input: [
-          {
-            type: 'image',
-            mime_type: mimeType,
-            data: imageBase64,
-          },
-          {
-            type: 'text',
-            text: 'Extract the total amount, litres, and price per litre from this fuel pump machine photo.',
-          },
-        ],
-        generation_config: {
-          thinking_level: 'minimal',
-        },
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: {
-            type: 'object',
-            properties: {
-              totalAmount: {
-                type: ['number', 'null'],
-                description: 'Total sale/payment amount shown on the fuel pump.',
-              },
-              litres: {
-                type: ['number', 'null'],
-                description: 'Volume of fuel dispensed in litres.',
-              },
-              pricePerLitre: {
-                type: ['number', 'null'],
-                description: 'Price or rate per single litre.',
-              },
-              rawText: {
-                type: 'string',
-                description: 'Brief raw text summary of the numbers read from the pump display.',
-              },
-              confidence: {
-                type: 'string',
-                enum: ['high', 'medium', 'low'],
-              },
-              notes: {
-                type: 'string',
-                description: 'Short note about glare, partial digits, or calculation.',
-              },
+      const interaction = await withTimeout(
+        ai.interactions.create({
+          model: 'gemini-3.5-flash-lite',
+          system_instruction:
+            'You read fuel dispenser / petrol pump machine digital screens and receipts. Extract the three core fueling values: totalAmount (total sale/cost in currency), litres (volume dispensed), and pricePerLitre (unit rate per litre). Many fuel pumps show 3 stacked LED rows: Top = Total Sale/Amount/Rs, Middle = Litres/Volume, Bottom = Price/Rate per Litre. Carefully verify the math (totalAmount ≈ litres × pricePerLitre) and watch for decimal points. Return strictly JSON matching the schema. If a field is completely unreadable, return null for it.',
+          input: [
+            {
+              type: 'image',
+              mime_type: mimeType,
+              data: imageBase64,
             },
-            required: ['totalAmount', 'litres', 'pricePerLitre', 'rawText', 'confidence', 'notes'],
+            {
+              type: 'text',
+              text: 'Extract the total amount, litres, and price per litre from this fuel pump machine photo.',
+            },
+          ],
+          generation_config: {
+            thinking_level: 'minimal',
           },
-        },
-        store: false,
-      });
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                totalAmount: {
+                  type: ['number', 'null'],
+                  description: 'Total sale/payment amount shown on the fuel pump.',
+                },
+                litres: {
+                  type: ['number', 'null'],
+                  description: 'Volume of fuel dispensed in litres.',
+                },
+                pricePerLitre: {
+                  type: ['number', 'null'],
+                  description: 'Price or rate per single litre.',
+                },
+                rawText: {
+                  type: 'string',
+                  description: 'Brief raw text summary of the numbers read from the pump display.',
+                },
+                confidence: {
+                  type: 'string',
+                  enum: ['high', 'medium', 'low'],
+                },
+                notes: {
+                  type: 'string',
+                  description: 'Short note about glare, partial digits, or calculation.',
+                },
+              },
+              required: ['totalAmount', 'litres', 'pricePerLitre', 'rawText', 'confidence', 'notes'],
+            },
+          },
+          store: false,
+        }),
+        20000,
+        'Scanner timed out waiting for reading. Please retry.'
+      );
 
       const parsed = parseJsonSafe<{
         totalAmount: number | null;
@@ -288,6 +308,8 @@ async function startServer() {
       const msg = err instanceof Error ? err.message : 'Failed to scan fuel pump.';
       const status = msg.includes('GEMINI_API_KEY')
         ? 500
+        : msg.includes('timed out')
+        ? 504
         : msg.includes('Invalid') || msg.includes('No image') || msg.includes('Unsupported') || msg.includes('too large')
         ? 400
         : 502;

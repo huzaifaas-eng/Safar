@@ -85,8 +85,23 @@ export function getQuotaUpgradeUrl(): string {
 }
 
 export async function getAuthHeader(): Promise<Record<string, string>> {
-  const token = await auth.currentUser?.getIdToken().catch(() => null);
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  const user = auth.currentUser;
+  if (!user) return {};
+  let timer: number | undefined;
+  try {
+    const token = await Promise.race([
+      user.getIdToken(),
+      new Promise<string>((_, reject) => {
+        timer = window.setTimeout(
+          () => reject(new Error('Sign-in check timed out. Check your internet and try again.')),
+          8000
+        );
+      }),
+    ]);
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+  }
 }
 
 export async function hashQuickPin(pin: string, salt: string): Promise<string> {
