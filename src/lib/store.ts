@@ -37,6 +37,8 @@ export function useAppStore(ownerUid: string | null) {
   const [data, setData] = useState<AppData>(() => withSyncedAccruals(getDefaultData()));
   const [cloudLoading, setCloudLoading] = useState(false);
   const [cloudReady, setCloudReady] = useState(false);
+  const [cloudError, setCloudError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
   const [hasCloudData, setHasCloudData] = useState(true);
   const [localCandidate, setLocalCandidate] = useState<AppData | null>(null);
   const [migrating, setMigrating] = useState(false);
@@ -72,14 +74,24 @@ export function useAppStore(ownerUid: string | null) {
     if (!ownerUid) {
       setCloudReady(false);
       setCloudLoading(false);
+      setCloudError('');
       return;
     }
 
     let cancelled = false;
     setCloudLoading(true);
     setCloudReady(false);
+    setCloudError('');
 
-    loadOwnerAppDataFromCloud()
+    let timer: number | undefined;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = window.setTimeout(
+        () => reject(new Error('Loading cloud records timed out. Check your internet connection and tap Retry.')),
+        15000
+      );
+    });
+
+    Promise.race([loadOwnerAppDataFromCloud(), timeoutPromise])
       .then(({ data: cloudData, hasCloudData: exists }) => {
         if (cancelled) return;
         setHasCloudData(exists);
@@ -96,17 +108,31 @@ export function useAppStore(ownerUid: string | null) {
       .catch((err) => {
         if (cancelled) return;
         console.error(err);
-        showToast('Could not load cloud data. Please reload.');
-        setCloudReady(true);
+        let msg = err instanceof Error ? err.message : 'Could not load cloud records. Please retry.';
+        if (msg.startsWith('{') && msg.includes('operationType')) {
+          try {
+            const parsed = JSON.parse(msg) as { error?: string };
+            msg = parsed.error || 'Permission or connection error loading cloud records.';
+          } catch {
+            // keep msg
+          }
+        }
+        setCloudError(msg);
       })
       .finally(() => {
+        if (timer !== undefined) window.clearTimeout(timer);
         if (!cancelled) setCloudLoading(false);
       });
 
     return () => {
       cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [ownerUid, showToast]);
+  }, [ownerUid, reloadKey]);
+
+  const reloadCloud = useCallback(() => {
+    setReloadKey((k) => k + 1);
+  }, []);
 
   const queueCloudDiff = useCallback(
     (prevSnap: AppData, nextSnap: AppData) => {
@@ -215,6 +241,8 @@ export function useAppStore(ownerUid: string | null) {
     updateData,
     cloudLoading,
     cloudReady,
+    cloudError,
+    reloadCloud,
     hasCloudData,
     localCandidate,
     migrating,

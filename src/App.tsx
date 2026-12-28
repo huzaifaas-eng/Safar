@@ -250,6 +250,8 @@ export default function App() {
     data,
     updateData,
     cloudLoading,
+    cloudError,
+    reloadCloud,
     hasCloudData,
     localCandidate,
     migrating,
@@ -262,6 +264,16 @@ export default function App() {
     undoLast,
     showToast,
   } = useAppStore(ownerUid);
+
+  const [slowLoad, setSlowLoad] = useState(false);
+  useEffect(() => {
+    if (!cloudLoading) {
+      setSlowLoad(false);
+      return;
+    }
+    const id = window.setTimeout(() => setSlowLoad(true), 6000);
+    return () => window.clearTimeout(id);
+  }, [cloudLoading]);
 
   const [page, setPage] = useState<PageKey>('dashboard');
   const [vehicleSub, setVehicleSub] = useState<'list' | 'detail'>('list');
@@ -383,6 +395,51 @@ export default function App() {
           <div className="flex items-center gap-2 text-[13px] font-bold text-navy">
             <Loader2 className="h-4 w-4 animate-spin text-teal" />
             Loading your cloud records…
+          </div>
+          {slowLoad && (
+            <div className="mt-2 flex flex-col items-center gap-2">
+              <p className="m-0 text-[11px] text-muted">
+                Taking longer than usual. Check your connection.
+              </p>
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={reloadCloud} className={btnSecondary}>
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  onClick={() => signOut(auth).catch(() => {})}
+                  className={btnSecondary}
+                >
+                  Sign out
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (cloudError) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-bg px-4">
+        <div className="card-shadow w-full max-w-[380px] rounded-[20px] bg-white p-6 text-center">
+          <div className="header-gradient mx-auto grid h-12 w-12 place-items-center rounded-[14px] text-white">
+            <Bus className="h-6 w-6" />
+          </div>
+          <h2 className="m-0 mt-3 text-[17px] font-extrabold text-ink">Could not load records</h2>
+          <p className="m-0 mt-2 text-[12px] leading-relaxed text-muted">{cloudError}</p>
+          <div className="mt-5 flex justify-center gap-2">
+            <button type="button" onClick={reloadCloud} className={btnPrimary}>
+              Try again
+            </button>
+            <button
+              type="button"
+              onClick={() => signOut(auth).catch(() => {})}
+              className={btnSecondary}
+            >
+              Sign out
+            </button>
           </div>
         </div>
       </div>

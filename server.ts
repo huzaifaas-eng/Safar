@@ -320,6 +320,32 @@ async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
   const distDir = path.resolve(__dirname, 'dist');
 
+  // Serve Android Digital Asset Links for full-screen PWABuilder / TWA APKs
+  // (express.static ignores dotfiles like .well-known by default).
+  app.get('/.well-known/assetlinks.json', (_req, res) => {
+    const envJson = process.env.ASSETLINKS_JSON?.trim();
+    if (envJson) {
+      try {
+        res.type('application/json').json(JSON.parse(envJson));
+        return;
+      } catch {
+        res.status(500).json({ error: 'ASSETLINKS_JSON is not valid JSON.' });
+        return;
+      }
+    }
+    const candidates = [
+      path.join(distDir, '.well-known', 'assetlinks.json'),
+      path.resolve(__dirname, 'public', '.well-known', 'assetlinks.json'),
+    ];
+    for (const file of candidates) {
+      if (fs.existsSync(file)) {
+        res.type('application/json').sendFile(file);
+        return;
+      }
+    }
+    res.status(404).json({ error: 'assetlinks.json not configured yet.' });
+  });
+
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
