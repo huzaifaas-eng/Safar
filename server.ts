@@ -121,7 +121,7 @@ async function startServer() {
       const ai = getGeminiClient();
 
       const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
+        model: 'gemini-3.5-flash-lite',
         system_instruction:
           'You read vehicle dashboard odometer displays with high precision. Return strictly JSON matching the requested schema. Ignore trip meters (TRIP A / TRIP B), speedometers, RPM gauges, clock times, or outside temperatures—focus ONLY on the main total odometer reading in kilometres (or miles if clearly labeled). If you cannot read a valid odometer number, return odometerKm as null and explain briefly in notes.',
         input: [
@@ -136,7 +136,7 @@ async function startServer() {
           },
         ],
         generation_config: {
-          thinking_level: 'low',
+          thinking_level: 'minimal',
         },
         response_format: {
           type: 'text',
@@ -197,7 +197,7 @@ async function startServer() {
       const ai = getGeminiClient();
 
       const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
+        model: 'gemini-3.5-flash-lite',
         system_instruction:
           'You read fuel dispenser / petrol pump machine digital screens and receipts. Extract the three core fueling values: totalAmount (total sale/cost in currency), litres (volume dispensed), and pricePerLitre (unit rate per litre). Many fuel pumps show 3 stacked LED rows: Top = Total Sale/Amount/Rs, Middle = Litres/Volume, Bottom = Price/Rate per Litre. Carefully verify the math (totalAmount ≈ litres × pricePerLitre) and watch for decimal points. Return strictly JSON matching the schema. If a field is completely unreadable, return null for it.',
         input: [
@@ -212,7 +212,7 @@ async function startServer() {
           },
         ],
         generation_config: {
-          thinking_level: 'low',
+          thinking_level: 'minimal',
         },
         response_format: {
           type: 'text',

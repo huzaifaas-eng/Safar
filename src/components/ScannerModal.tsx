@@ -27,7 +27,7 @@ interface ScannerModalProps {
   onApplyFuelPump?: (values: { totalAmount: string; litres: string; pricePerLitre: string }) => void;
 }
 
-function compressImageDataUrl(dataUrl: string, maxDim = 1400): Promise<{ base64: string; mimeType: string }> {
+function compressImageDataUrl(dataUrl: string, maxDim = 1280): Promise<{ base64: string; mimeType: string }> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
@@ -52,6 +52,26 @@ function compressImageDataUrl(dataUrl: string, maxDim = 1400): Promise<{ base64:
   });
 }
 
+function waitForVideoReady(video: HTMLVideoElement, timeoutMs = 4000): Promise<void> {
+  if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      video.removeEventListener('loadeddata', finish);
+      video.removeEventListener('canplay', finish);
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = window.setTimeout(finish, timeoutMs);
+    video.addEventListener('loadeddata', finish);
+    video.addEventListener('canplay', finish);
+  });
+}
+
 export function ScannerModal({
   open,
   mode,
@@ -61,7 +81,9 @@ export function ScannerModal({
 }: ScannerModalProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const mountGenRef = useRef(0);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const uploadInputRef = useRef<HTMLInputElement>(null);
 
   const [cameraState, setCameraState] = useState<'starting' | 'ready' | 'unavailable'>('starting');
   const [cameraError, setCameraError] = useState('');
@@ -78,19 +100,24 @@ export function ScannerModal({
   const [pricePerLitreInput, setPricePerLitreInput] = useState('');
 
   const stopCamera = useCallback(() => {
+    mountGenRef.current += 1;
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
     }
   }, []);
 
   const startCamera = useCallback(async () => {
     stopCamera();
+    const gen = mountGenRef.current;
     setCameraState('starting');
     setCameraError('');
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setCameraState('unavailable');
-      setCameraError('Live camera is not available in this browser. Use Upload / Take Photo below.');
+      setCameraError('Live camera is not available in this browser. Use Take photo or Upload below.');
       return;
     }
     try {
@@ -102,15 +129,24 @@ export function ScannerModal({
         },
         audio: false,
       });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play().catch(() => {});
+      // If modal closed or restarted while awaiting permission, release immediately
+      if (gen !== mountGenRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
       }
+      streamRef.current = stream;
+      const video = videoRef.current;
+      if (video) {
+        video.srcObject = stream;
+        await video.play().catch(() => {});
+        await waitForVideoReady(video);
+      }
+      if (gen !== mountGenRef.current) return;
       setCameraState('ready');
     } catch {
+      if (gen !== mountGenRef.current) return;
       setCameraState('unavailable');
-      setCameraError('Camera access was blocked or unavailable. Use Upload / Take Photo below.');
+      setCameraError('Camera access was blocked or unavailable. Use Take photo or Upload below.');
     }
   }, [stopCamera]);
 
@@ -148,18 +184,25 @@ export function ScannerModal({
     setFuelResult(null);
     stopCamera();
 
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 30000);
+
     try {
       const { base64, mimeType } = await compressImageDataUrl(dataUrl);
+      if (!base64) {
+        throw new Error('Captured photo was empty. Please retake or upload a photo.');
+      }
       const endpoint = mode === 'odometer' ? '/api/scan/odometer' : '/api/scan/fuel-pump';
       const authHeader = await getAuthHeader();
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeader },
         body: JSON.stringify({ imageBase64: base64, mimeType }),
+        signal: controller.signal,
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(json.error || `Scan failed (${res.status})`);
+        throw new Error(json.error || `Scan failed (${res.status}). Please retry.`);
       }
 
       if (mode === 'odometer') {
@@ -174,22 +217,37 @@ export function ScannerModal({
         setPricePerLitreInput(result.pricePerLitre != null ? String(result.pricePerLitre) : '');
       }
     } catch (err) {
-      setScanError(err instanceof Error ? err.message : 'Could not scan photo. Please retry.');
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setScanError('Scan timed out. Check your internet connection and tap Retake or Retry.');
+      } else {
+        setScanError(err instanceof Error ? err.message : 'Could not scan photo. Please retry.');
+      }
     } finally {
+      window.clearTimeout(timeoutId);
       setScanning(false);
     }
   };
 
   const handleCapture = () => {
     const video = videoRef.current;
-    if (!video || !video.videoWidth || !video.videoHeight) return;
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      setScanError('Camera is still loading. Wait a moment or tap Upload to pick a photo.');
+      return;
+    }
     const canvas = document.createElement('canvas');
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) {
+      setScanError('Could not capture frame from camera. Try Take photo or Upload instead.');
+      return;
+    }
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+    if (!dataUrl || dataUrl.length < 100) {
+      setScanError('Could not capture photo from camera. Try Take photo or Upload instead.');
+      return;
+    }
     analyzeImage(dataUrl);
   };
 
@@ -201,6 +259,9 @@ export function ScannerModal({
       if (typeof reader.result === 'string') {
         analyzeImage(reader.result);
       }
+    };
+    reader.onerror = () => {
+      setScanError('Could not read the selected photo. Please try another image.');
     };
     reader.readAsDataURL(file);
     e.target.value = '';
@@ -246,7 +307,7 @@ export function ScannerModal({
         role="dialog"
         aria-modal="true"
         aria-label={isOdo ? 'Scan odometer' : 'Scan fuel pump machine'}
-        className="w-full max-w-[480px] max-h-[94vh] overflow-y-auto rounded-[22px] bg-white p-4 shadow-[0_24px_80px_rgba(0,0,0,0.4)]"
+        className="w-full max-w-[480px] max-h-[94vh] overflow-y-auto rounded-[22px] bg-white p-4 pb-[calc(16px+env(safe-area-inset-bottom))] shadow-[0_24px_80px_rgba(0,0,0,0.4)]"
       >
         <div className="mb-3 flex items-center justify-between gap-2">
           <div>
@@ -325,12 +386,19 @@ export function ScannerModal({
           )}
         </div>
 
-        {/* Hidden file input supporting native mobile camera capture */}
+        {/* Separate hidden inputs: native camera vs gallery picker */}
         <input
-          ref={fileInputRef}
+          ref={cameraInputRef}
           type="file"
           accept="image/*"
           capture="environment"
+          className="hidden"
+          onChange={handleFileChange}
+        />
+        <input
+          ref={uploadInputRef}
+          type="file"
+          accept="image/*"
           className="hidden"
           onChange={handleFileChange}
         />
@@ -344,7 +412,7 @@ export function ScannerModal({
         {/* Controls before capture */}
         {!previewDataUrl && (
           <div className="mt-3.5 flex flex-wrap gap-2">
-            {cameraState === 'ready' && (
+            {cameraState === 'ready' ? (
               <button
                 type="button"
                 onClick={handleCapture}
@@ -352,15 +420,21 @@ export function ScannerModal({
               >
                 <Camera className="h-4 w-4" /> Capture photo
               </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => cameraInputRef.current?.click()}
+                className="btn-shadow inline-flex flex-1 items-center justify-center gap-2 rounded-[13px] bg-[#f59e0b] px-4 py-3 text-[13px] font-extrabold text-white transition-colors hover:bg-[#d97706]"
+              >
+                <Camera className="h-4 w-4" /> Take photo
+              </button>
             )}
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className={`inline-flex items-center justify-center gap-2 rounded-[13px] bg-[#edf3f6] px-4 py-3 text-[12px] font-bold text-navy hover:bg-[#dfe8ec] ${
-                cameraState !== 'ready' ? 'flex-1' : ''
-              }`}
+              onClick={() => uploadInputRef.current?.click()}
+              className="inline-flex items-center justify-center gap-2 rounded-[13px] bg-[#edf3f6] px-4 py-3 text-[12px] font-bold text-navy hover:bg-[#dfe8ec]"
             >
-              <Upload className="h-4 w-4" /> {cameraState === 'ready' ? 'Upload' : 'Take / Upload photo'}
+              <Upload className="h-4 w-4" /> Upload
             </button>
           </div>
         )}
@@ -445,15 +519,24 @@ export function ScannerModal({
         {/* Controls after capture */}
         {previewDataUrl && !scanning && (
           <div className="mt-3.5 flex flex-wrap justify-end gap-2">
+            {scanError && (
+              <button
+                type="button"
+                onClick={() => analyzeImage(previewDataUrl)}
+                className={btnSecondary}
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> Retry scan
+              </button>
+            )}
             <button type="button" onClick={handleRetake} className={btnSecondary}>
-              <RefreshCw className="h-3.5 w-3.5" /> Retake
+              <Camera className="h-3.5 w-3.5" /> Retake
             </button>
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => uploadInputRef.current?.click()}
               className={btnSecondary}
             >
-              <Upload className="h-3.5 w-3.5" /> Another photo
+              <Upload className="h-3.5 w-3.5" /> Gallery
             </button>
             {hasResult && (
               <button
